@@ -2,6 +2,7 @@ import { KickApi, type KickUser } from './api';
 import { PLATFORM } from './constants';
 import { KickPusherChatClient } from './pusher-chat';
 import { notifyConnectionStatus } from './status-notify';
+import { STATUS_REASONS } from './status-reason';
 
 let starting = false;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -95,15 +96,24 @@ export const startKickTracking = async (user: KickUser) => {
     );
   } catch (error) {
     console.error('Kick tracking failed to start:', error);
-    status.Update({ current: 'error' });
+    status.Update({ current: 'error', message: STATUS_REASONS.startFailed });
     notifyConnectionStatus('error');
-    stopKickTracking({ notify: false });
+    stopKickTracking({ notify: false, keepStatus: true });
   } finally {
     starting = false;
   }
 };
 
-export const stopKickTracking = (options?: { notify?: boolean }) => {
+/**
+ * Stops Kick tracking and releases timers and connections.
+ * @param options.notify Set `false` to skip the "disconnected" notification.
+ * @param options.keepStatus Set `true` to keep the status already set by the caller (e.g. error with a reason).
+ * @example stopKickTracking({ notify: false, keepStatus: true });
+ */
+export const stopKickTracking = (options?: {
+  notify?: boolean;
+  keepStatus?: boolean;
+}) => {
   void dashboard.offChatSend();
   pusherChat?.stop();
   pusherChat = null;
@@ -113,7 +123,9 @@ export const stopKickTracking = (options?: { notify?: boolean }) => {
     clearInterval(refreshTimer);
     refreshTimer = null;
   }
-  status.Update({ current: 'offline' });
+  if (!options?.keepStatus) {
+    status.Update({ current: 'offline', message: undefined });
+  }
   if (options?.notify !== false) {
     notifyConnectionStatus('offline');
   }

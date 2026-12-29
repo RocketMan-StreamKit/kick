@@ -8,6 +8,7 @@ import {
 } from './constants';
 import { logoutButtonLabel } from './i18n';
 import { mergeKickParams } from './params';
+import { STATUS_REASONS } from './status-reason';
 import { startKickTracking, stopKickTracking } from './tracking';
 
 const OPTIONAL_SCOPES = SCOPES.filter(
@@ -17,8 +18,13 @@ const OPTIONAL_SCOPES = SCOPES.filter(
 const resolveKickUsername = (user: Awaited<ReturnType<typeof KickApi.GetMe>>) =>
   user?.username?.trim() || user?.name?.trim() || '';
 
+/** True after a failed authorization, so the follow-up config regeneration keeps the error reason. */
+let keepAuthErrorStatus = false;
+
 const clearKickAuth = () => {
-  stopKickTracking();
+  stopKickTracking({ keepStatus: true });
+  status.Update({ current: 'error', message: STATUS_REASONS.authExpired });
+  keepAuthErrorStatus = true;
   return mergeKickParams({
     access_token: '',
     refresh_token: '',
@@ -122,7 +128,9 @@ export const RegenerateConfig = () => {
     const token_expires_at =
       typeof params.token_expires_at === 'number' ? params.token_expires_at : 0;
     const kick_username =
-      typeof params.kick_username === 'string' ? params.kick_username.trim() : '';
+      typeof params.kick_username === 'string'
+        ? params.kick_username.trim()
+        : '';
 
     KickApi.setApiServer(api_server);
     KickApi.accessToken = access_token || null;
@@ -159,7 +167,14 @@ export const RegenerateConfig = () => {
         startKickTracking(user);
       });
     } else {
-      stopKickTracking();
+      stopKickTracking({ keepStatus: true });
+      if (!keepAuthErrorStatus) {
+        status.Update({
+          current: 'offline',
+          message: STATUS_REASONS.notAuthorized,
+        });
+      }
+      keepAuthErrorStatus = false;
     }
 
     GenerateConfig(buildConfigFields(access_token, kick_username));
